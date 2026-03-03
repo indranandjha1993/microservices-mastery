@@ -1,0 +1,1 @@
+"""E-commerce monolith package."""
