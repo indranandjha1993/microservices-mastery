@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package user;
+
+// User service definition
+service UserService {
+    rpc GetUser (UserId) returns (User);
+    rpc ListUsers (Empty) returns (stream User);
+    rpc CreateUser (CreateUserRequest) returns (User);
+}
+
+// Request and response messages
+
+message UserId {
+    int32 id = 1;
+}
+
+message User {
+    int32 id = 1;
+    string name = 2;
+    string email = 3;
+    bool is_active = 4;
+}
+
+message CreateUserRequest {
+    string name = 1;
+    string email = 2;
+}
+
+message Empty {}

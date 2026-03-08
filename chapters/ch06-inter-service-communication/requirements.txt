@@ -1,0 +1,7 @@
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+httpx==0.25.2
+pydantic==2.5.3
+grpcio==1.60.0
+grpcio-tools==1.60.0
+aiokafka==0.9.0
