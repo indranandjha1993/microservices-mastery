@@ -1,0 +1,246 @@
+# Traefik Dynamic Configuration
+# This configuration can be updated without restarting Traefik
+# It defines routes, services, and middleware
+
+http:
+  # Middleware definitions (reusable request processors)
+  middlewares:
+    # Rate limiting middleware
+    rate-limit-api:
+      rateLimit:
+        average: 100
+        period: 60s
+        burst: 50
+
+    rate-limit-strict:
+      rateLimit:
+        average: 20
+        period: 60s
+        burst: 10
+
+    # Request/Response headers
+    add-headers:
+      headers:
+        customRequestHeaders:
+          X-Gateway: "traefik"
+          X-App-Version: "1.0"
+        customResponseHeaders:
+          X-Powered-By: "Traefik"
+          X-Content-Type-Options: "nosniff"
+          X-Frame-Options: "DENY"
+          X-XSS-Protection: "1; mode=block"
+
+    # CORS middleware
+    cors:
+      cors:
+        accessControlAllowOriginList:
+          - "*"
+        accessControlAllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+        accessControlAllowHeaders:
+          - "*"
+        accessControlExposeHeaders:
+          - "*"
+        accessControlAllowCredentials: true
+        accessControlMaxAge: 3600
+        addVaryHeader: true
+
+    # Authentication middleware
+    auth-basic:
+      basicAuth:
+        users:
+          - "admin:$2y$05$MKryM0K1qJ8EKlMqY8Ib1.FJ.qEYgJjmKRALT/S8aUXpBL4EwWdVu"  # admin/admin
+
+    # Request path rewriting
+    strip-service-prefix:
+      stripPrefix:
+        prefixes:
+          - "/service-a"
+          - "/service-b"
+          - "/service-c"
+
+    # Compression middleware
+    compress:
+      compress:
+        minResponseBodyBytes: 1000
+        excludedContentTypes:
+          - text/event-stream
+
+    # Retry middleware
+    retry:
+      retry:
+        attempts: 3
+        initialInterval: 100ms
+
+    # Circuit breaker (via middleware)
+    circuit-breaker:
+      circuitBreaker:
+        expression: "NetworkErrorRatio() > 0.5"
+
+    # Content type validation
+    content-type-checker:
+      headers:
+        customRequestHeaders:
+          Content-Type: "application/json"
+
+  # Router definitions (request matching and routing)
+  routers:
+    # Service A router
+    service-a-router:
+      rule: "PathPrefix(`/service-a`)"
+      entryPoints:
+        - web
+        - websecure
+      service: service-a-service
+      middlewares:
+        - add-headers
+        - compress
+        - cors
+        - rate-limit-api
+      # TLS configuration (for websecure entry point)
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: localhost
+            sans:
+              - "*.localhost"
+
+    # Service B router (with authentication)
+    service-b-router:
+      rule: "PathPrefix(`/service-b`)"
+      entryPoints:
+        - web
+        - websecure
+      service: service-b-service
+      middlewares:
+        - add-headers
+        - compress
+        - cors
+        - rate-limit-api
+      # Priority ensures this router is checked before more generic ones
+      priority: 100
+
+    # Service C router (strict rate limiting)
+    service-c-router:
+      rule: "PathPrefix(`/service-c`)"
+      entryPoints:
+        - web
+        - websecure
+      service: service-c-service
+      middlewares:
+        - add-headers
+        - compress
+        - cors
+        - rate-limit-strict
+
+    # API documentation router
+    api-docs-router:
+      rule: "PathPrefix(`/api/docs`) || PathPrefix(`/swagger`)"
+      entryPoints:
+        - web
+        - websecure
+      service: api-docs-service
+      middlewares:
+        - add-headers
+        - cors
+
+    # Health check endpoint (no auth required)
+    health-router:
+      rule: "Path(`/health`)"
+      entryPoints:
+        - web
+        - websecure
+      service: health-service
+      priority: 200  # High priority to match first
+
+  # Service definitions (backend targets)
+  services:
+    # Service A load balancer
+    service-a-service:
+      loadBalancer:
+        servers:
+          - url: "http://service-a"
+        healthCheck:
+          scheme: http
+          path: /status/200
+          interval: 10s
+          timeout: 5s
+          # Number of consecutive successful checks
+          healthyThreshold: 2
+          # Number of consecutive failed checks
+          unhealthyThreshold: 2
+        # Sticky sessions (optional)
+        sticky:
+          cookie:
+            name: "SERVERID"
+            secure: false
+            httpOnly: true
+            sameSite: "Lax"
+
+    # Service B load balancer (multiple backends)
+    service-b-service:
+      loadBalancer:
+        servers:
+          - url: "http://service-b-1"
+            weight: 50
+          - url: "http://service-b-2"
+            weight: 50
+        # Round-robin load balancing
+        passHostHeader: true
+        healthCheck:
+          scheme: http
+          path: /status/200
+          interval: 10s
+          timeout: 5s
+          healthyThreshold: 2
+          unhealthyThreshold: 2
+
+    # Service C load balancer
+    service-c-service:
+      loadBalancer:
+        servers:
+          - url: "http://service-c"
+        healthCheck:
+          scheme: http
+          path: /status/200
+          interval: 10s
+          timeout: 5s
+
+    # Mock API docs service
+    api-docs-service:
+      loadBalancer:
+        servers:
+          - url: "http://service-a/get"
+
+    # Health check service
+    health-service:
+      loadBalancer:
+        servers:
+          - url: "http://service-a/status/200"
+
+# TCP configuration (for non-HTTP protocols)
+tcp:
+  routers:
+    tcp-router:
+      rule: "HostSNI(`*.localhost`)"
+      entryPoints:
+        - websecure
+      service: tcp-service
+      tls:
+        passthrough: true
+
+  services:
+    tcp-service:
+      loadBalancer:
+        servers:
+          - address: "localhost:5432"
+
+# UDP configuration (for DNS, CoAP, etc.)
+udp:
+  routers: {}
+
+  services: {}

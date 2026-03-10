@@ -1,0 +1,129 @@
+# Traefik Static Configuration
+# This configuration file defines Traefik's static settings
+# (settings that rarely change and require restart to update)
+
+# Global settings
+global:
+  checkNewVersion: true
+  sendAnonymousUsage: false
+
+# Entry points (listening ports)
+entryPoints:
+  # Standard HTTP entry point
+  web:
+    address: ":80"
+    # Redirect HTTP to HTTPS (optional)
+    http:
+      redirections:
+        entrypoint:
+          scheme: https
+          port: "443"
+
+  # HTTPS entry point
+  websecure:
+    address: ":443"
+    http:
+      tls:
+        # Optional: Configure TLS certificates
+        certResolver: letsencrypt
+        options: default
+        domains:
+          - main: localhost
+            sans:
+              - "*.localhost"
+
+  # Traefik metrics entry point (internal)
+  metrics:
+    address: ":8082"
+
+# API and Dashboard configuration
+api:
+  # Enable the Traefik API
+  insecure: true  # Use only for testing/development
+  dashboard: true
+  debug: true
+  # API endpoint
+  entryPoint: dashboard
+  # StaticConfig dashboard access
+  disableDashboardSslRedirect: false
+
+# Entrypoint for dashboard
+entryPoints:
+  dashboard:
+    address: ":8080"
+
+# Providers configuration
+providers:
+  # File provider for dynamic configuration
+  file:
+    filename: /dynamic.yml
+    watch: true
+
+  # Docker provider for container discovery
+  docker:
+    endpoint: "unix:///var/run/docker.sock"
+    exposedByDefault: false
+    network: traefik-network
+    swarmMode: false
+    useBindPortIP: false
+    # Track changes
+    watch: true
+
+# Logging configuration
+log:
+  level: INFO
+  filePath: /var/log/traefik/traefik.log
+  format: json
+
+# Access logs (request logs)
+accessLog:
+  filePath: /var/log/traefik/access.log
+  format: json
+  fields:
+    defaultMode: keep
+    names:
+      ClientUsername: drop
+      RequestPath: keep
+      RequestMethod: keep
+      RequestProtocol: keep
+      RequestPort: keep
+      RequestHostname: keep
+      RequestContentSize: keep
+      RequestRefererHeader: keep
+      RequestUserAgentHeader: keep
+      ResponseStatus: keep
+      ResponseContentSize: keep
+      ResponseTime: keep
+      TraefikMiddlewareList: keep
+      TraefikBackendURL: keep
+      TraefikBackendName: keep
+      TraefikRouterName: keep
+      ClientPort: drop
+      Duration: keep
+      StartUTC: keep
+      StartLocal: keep
+      TimeFormat: keep
+
+# Tracing configuration (optional)
+tracing:
+  jaeger:
+    samplingType: const
+    samplingParam: 1.0
+    localAgentHostPort: localhost:6831
+    samplingServerURL: http://localhost:5778/sampling
+
+# Metrics configuration
+metrics:
+  prometheus:
+    addEntryPointsLabels: true
+    addServicesLabels: true
+    entryPoint: metrics
+
+# Certificate resolvers for HTTPS
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: "admin@example.com"
+      storage: "/certs/acme.json"
+      httpChallenge:
+        entryPoint: web

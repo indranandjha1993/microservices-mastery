@@ -1,0 +1,166 @@
+_format_version: "3.0"
+_transform: true
+
+# Kong declarative configuration for API Gateway setup
+# This file demonstrates:
+# - Service definitions (upstream targets)
+# - Routes (URL patterns and routing rules)
+# - Plugins (rate limiting, auth, logging, etc.)
+
+services:
+  # Service A - main backend service
+  service-a:
+    url: http://service-a
+    protocol: http
+    host: service-a
+    port: 80
+    path: /api/v1
+    connect_timeout: 10000
+    send_timeout: 60000
+    read_timeout: 60000
+
+    # Route for service-a under /api/service-a path
+    routes:
+      - name: service-a-route
+        paths:
+          - /api/service-a
+        methods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+        strip_path: true
+        preserve_host: false
+        protocols:
+          - http
+          - https
+        https_redirect_status_code: 301
+
+    # Plugins for service-a
+    plugins:
+      # Rate limiting: 100 requests per minute
+      - name: rate-limiting
+        config:
+          minute: 100
+          policy: local
+          hide_client_headers: false
+
+      # Request logging
+      - name: file-log
+        config:
+          path: /var/log/kong/service-a.log
+
+      # CORS support
+      - name: cors
+        config:
+          origins:
+            - "*"
+          methods:
+            - GET
+            - POST
+            - PUT
+            - DELETE
+            - OPTIONS
+          headers:
+            - Content-Type
+            - Authorization
+          expose_headers:
+            - X-Total-Count
+          credentials: true
+          max_age: 3600
+
+      # Request/Response transformer
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - X-Service: service-a
+              - X-Timestamp: "$(date +%s)"
+
+  # Service B - secondary backend service
+  service-b:
+    url: http://service-b
+    protocol: http
+    host: service-b
+    port: 80
+    path: /api/v2
+    connect_timeout: 10000
+    send_timeout: 60000
+    read_timeout: 60000
+
+    routes:
+      - name: service-b-route
+        paths:
+          - /api/service-b
+        methods:
+          - GET
+          - POST
+        strip_path: true
+        preserve_host: false
+        protocols:
+          - http
+          - https
+
+    plugins:
+      # Stricter rate limiting for service-b
+      - name: rate-limiting
+        config:
+          minute: 50
+          policy: local
+
+      # Request logging
+      - name: file-log
+        config:
+          path: /var/log/kong/service-b.log
+
+# Global plugins (applied to all services)
+plugins:
+  # Global request logging
+  - name: file-log
+    config:
+      path: /var/log/kong/global.log
+
+# Upstreams (load balancing targets)
+upstreams:
+  # Load balancer for service-a with multiple targets
+  service-a-lb:
+    targets:
+      - target: service-a:80
+        weight: 100
+    algorithm: round_robin
+    hash_on: none
+    health_checks:
+      active:
+        type: http
+        timeout: 1
+        concurrency: 10
+        http_path: /status/200
+        interval: 10
+      passive:
+        type: http
+
+# Consumers (API users/clients)
+consumers:
+  # Example API client with key authentication
+  - username: web-client
+    custom_id: web-client-123
+    credentials:
+      - name: key-auth
+        key: super-secret-key-12345
+    acls:
+      - group: users
+
+  # Example client with JWT
+  - username: mobile-client
+    custom_id: mobile-client-456
+
+# Routes for consumer-specific access control
+routes:
+  - name: admin-route
+    paths:
+      - /api/admin
+    methods:
+      - GET
+      - POST
+    strip_path: true
+    service: service-a

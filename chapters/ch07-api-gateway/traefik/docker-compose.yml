@@ -1,0 +1,139 @@
+version: '3.8'
+
+services:
+  # Traefik reverse proxy and API gateway
+  traefik:
+    image: traefik:v3.0
+    container_name: traefik
+    command:
+      # Enable API
+      - "--api=true"
+      - "--api.dashboard=true"
+      # Listen on ports
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      # Provider configuration
+      - "--providers.file.filename=/traefik/traefik.yml"
+      - "--providers.file.watch=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=traefik-network"
+      # Logging
+      - "--log.level=INFO"
+      - "--accesslog=true"
+      - "--accesslog.filepath=/var/log/traefik/access.log"
+    ports:
+      - "80:80"      # HTTP
+      - "443:443"    # HTTPS
+      - "8080:8080"  # Dashboard
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "./traefik.yml:/traefik/traefik.yml:ro"
+      - "./dynamic.yml:/dynamic.yml:ro"
+      - "./certs:/certs"
+      - traefik-logs:/var/log/traefik
+    networks:
+      - traefik-network
+    environment:
+      - "TRAEFIK_DASHBOARD_STATISTICS_PERIOD=30s"
+      - "TRAEFIK_DASHBOARD_STATISTICS_SAMPLES=5"
+
+  # Service A - HTTP echo service
+  service-a:
+    image: kennethreitz/httpbin
+    container_name: service-a
+    expose:
+      - "80"
+    environment:
+      - "GUNICORN_CMD_ARGS=--workers=1"
+    networks:
+      - traefik-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.service-a.rule=PathPrefix(`/service-a`)"
+      - "traefik.http.routers.service-a.entrypoints=web"
+      - "traefik.http.services.service-a.loadbalancer.server.port=80"
+      - "traefik.http.middlewares.service-a-stripprefix.stripprefix.prefixes=/service-a"
+      - "traefik.http.routers.service-a.middlewares=service-a-stripprefix"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Service B - HTTP echo service (scaled)
+  service-b-1:
+    image: kennethreitz/httpbin
+    container_name: service-b-1
+    expose:
+      - "80"
+    environment:
+      - "GUNICORN_CMD_ARGS=--workers=1"
+    networks:
+      - traefik-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.service-b.rule=PathPrefix(`/service-b`)"
+      - "traefik.http.routers.service-b.entrypoints=web"
+      - "traefik.http.services.service-b.loadbalancer.server.port=80"
+      - "traefik.http.middlewares.service-b-stripprefix.stripprefix.prefixes=/service-b"
+      - "traefik.http.routers.service-b.middlewares=service-b-stripprefix"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  service-b-2:
+    image: kennethreitz/httpbin
+    container_name: service-b-2
+    expose:
+      - "80"
+    environment:
+      - "GUNICORN_CMD_ARGS=--workers=1"
+    networks:
+      - traefik-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.service-b.rule=PathPrefix(`/service-b`)"
+      - "traefik.http.routers.service-b.entrypoints=web"
+      - "traefik.http.services.service-b.loadbalancer.server.port=80"
+      - "traefik.http.middlewares.service-b-stripprefix.stripprefix.prefixes=/service-b"
+      - "traefik.http.routers.service-b.middlewares=service-b-stripprefix"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Service C - with custom middleware
+  service-c:
+    image: kennethreitz/httpbin
+    container_name: service-c
+    expose:
+      - "80"
+    environment:
+      - "GUNICORN_CMD_ARGS=--workers=1"
+    networks:
+      - traefik-network
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.service-c.rule=PathPrefix(`/service-c`)"
+      - "traefik.http.routers.service-c.entrypoints=web"
+      - "traefik.http.services.service-c.loadbalancer.server.port=80"
+      - "traefik.http.middlewares.service-c-stripprefix.stripprefix.prefixes=/service-c"
+      - "traefik.http.middlewares.service-c-ratelimit.ratelimit.average=100"
+      - "traefik.http.middlewares.service-c-ratelimit.ratelimit.burst=50"
+      - "traefik.http.routers.service-c.middlewares=service-c-stripprefix,service-c-ratelimit"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  traefik-logs:
+
+networks:
+  traefik-network:
+    driver: bridge
