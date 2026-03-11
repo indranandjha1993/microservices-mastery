@@ -1,0 +1,162 @@
+---
+# Kubernetes Service for user-service
+# Services provide stable DNS names and load balancing
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  namespace: default
+  labels:
+    app: user-service
+    version: v1
+  annotations:
+    description: "User service with internal load balancing"
+spec:
+  # ClusterIP is the default type - provides stable internal IP and DNS
+  type: ClusterIP
+
+  # DNS name: user-service, user-service.default, user-service.default.svc.cluster.local
+  clusterIP: 10.0.0.10
+  clusterIPs:
+    - 10.0.0.10
+
+  # Load balancing policy
+  sessionAffinity: None  # or ClientIP for sticky sessions
+
+  # Ports configuration
+  ports:
+    - name: http
+      port: 80           # Service port
+      targetPort: 8000   # Pod port
+      protocol: TCP
+    - name: health
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+
+  # Selector: which pods to load balance to
+  selector:
+    app: user-service
+    version: v1
+
+---
+# Kubernetes Service for product-service with NodePort
+apiVersion: v1
+kind: Service
+metadata:
+  name: product-service
+  namespace: default
+  labels:
+    app: product-service
+    version: v1
+spec:
+  # NodePort type exposes service on node IP
+  type: NodePort
+
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000
+      nodePort: 30001  # Accessible on node IP:30001
+      protocol: TCP
+
+  selector:
+    app: product-service
+    version: v1
+
+---
+# Kubernetes Service for order-service with LoadBalancer
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: default
+  labels:
+    app: order-service
+    version: v1
+spec:
+  # LoadBalancer type exposes service externally (cloud provider integration)
+  type: LoadBalancer
+
+  # Load balancing settings
+  sessionAffinity: None
+  externalTrafficPolicy: Local  # or Cluster
+
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000
+      protocol: TCP
+
+  selector:
+    app: order-service
+    version: v1
+
+---
+# Headless Service for order-service statefulset (no load balancing)
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service-headless
+  namespace: default
+  labels:
+    app: order-service
+    version: v1
+spec:
+  # Headless service - no ClusterIP, direct pod communication
+  clusterIP: None
+
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+
+  selector:
+    app: order-service
+    version: v1
+
+---
+# Service with External Name for external service access
+apiVersion: v1
+kind: Service
+metadata:
+  name: external-api
+  namespace: default
+spec:
+  type: ExternalName
+  externalName: api.example.com
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP
+
+---
+# Kubernetes Endpoint manually defined
+# Used when services exist outside the cluster
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: external-database
+  namespace: default
+subsets:
+  - addresses:
+      - ip: "192.168.1.100"
+    ports:
+      - port: 5432
+        name: postgres
+
+---
+# Service for external database
+apiVersion: v1
+kind: Service
+metadata:
+  name: external-database
+  namespace: default
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: 5432
+      name: postgres
+  # No selector - uses manual Endpoints

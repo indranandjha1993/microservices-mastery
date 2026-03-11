@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  # Consul server for service discovery
+  consul:
+    image: consul:1.17
+    container_name: consul-server
+    command: agent -server -ui -bootstrap-expect=1 -client=0.0.0.0
+    ports:
+      - "8500:8500"  # HTTP API
+      - "8600:8600"  # DNS
+    environment:
+      CONSUL_BIND_INTERFACE: eth0
+    volumes:
+      - consul-data:/consul/data
+    networks:
+      - discovery-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8500/v1/status/leader"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # User service
+  user-service:
+    image: kennethreitz/httpbin
+    container_name: user-service
+    environment:
+      GUNICORN_CMD_ARGS: "--workers=1"
+    ports:
+      - "5001:80"
+    networks:
+      - discovery-network
+    depends_on:
+      consul:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Product service
+  product-service:
+    image: kennethreitz/httpbin
+    container_name: product-service
+    environment:
+      GUNICORN_CMD_ARGS: "--workers=1"
+    ports:
+      - "5002:80"
+    networks:
+      - discovery-network
+    depends_on:
+      consul:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Order service
+  order-service:
+    image: kennethreitz/httpbin
+    container_name: order-service
+    environment:
+      GUNICORN_CMD_ARGS: "--workers=1"
+    ports:
+      - "5003:80"
+    networks:
+      - discovery-network
+    depends_on:
+      consul:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/status/200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  consul-data:
+
+networks:
+  discovery-network:
+    driver: bridge
