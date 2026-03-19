@@ -1,0 +1,169 @@
+groups:
+  - name: microservices
+    interval: 30s
+    rules:
+      # HTTP Request Alerts
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m])) /
+          sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} for the last 5 minutes"
+          dashboard: "http://grafana:3000/d/microservices-observability"
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.99, rate(http_request_duration_seconds_bucket[5m])) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High request latency detected"
+          description: "p99 latency is {{ $value }}s, exceeding 1s threshold"
+
+      - alert: RequestRateAnomaly
+        expr: |
+          abs(rate(http_requests_total[5m]) - avg_over_time(rate(http_requests_total[5m])[1h:5m])) /
+          avg_over_time(rate(http_requests_total[5m])[1h:5m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Request rate anomaly detected"
+          description: "Request rate deviated by {{ $value | humanizePercentage }}"
+
+      # Database Alerts
+      - alert: DatabaseQuerySlow
+        expr: |
+          avg(rate(database_query_duration_seconds_sum[5m]) / rate(database_query_duration_seconds_count[5m])) by (operation) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          team: database
+        annotations:
+          summary: "Slow database query detected"
+          description: "Query {{ $labels.operation }} took {{ $value }}s on average"
+
+      - alert: DatabaseConnectionPoolExhausted
+        expr: |
+          database_connection_pool_connections{state="available"} / database_connection_pool_connections{state="total"} < 0.1
+        for: 5m
+        labels:
+          severity: critical
+          team: database
+        annotations:
+          summary: "Database connection pool nearly exhausted"
+          description: "Only {{ $value | humanizePercentage }} of connections available"
+
+      # Cache Alerts
+      - alert: LowCacheHitRate
+        expr: |
+          (cache_hits_total / (cache_hits_total + cache_misses_total)) < 0.7
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Low cache hit rate"
+          description: "Cache hit rate is {{ $value | humanizePercentage }}"
+
+      # System Resource Alerts
+      - alert: HighMemoryUsage
+        expr: |
+          (system_memory_usage_bytes{type="heapUsed"} / system_memory_usage_bytes{type="heapTotal"}) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is {{ $value | humanizePercentage }}"
+
+      # Service Health Alerts
+      - alert: ServiceDowntime
+        expr: |
+          up{job="microservices"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Service {{ $labels.instance }} is down"
+          description: "Service has been unreachable for 1 minute"
+
+      - alert: ServiceDegraded
+        expr: |
+          health_check_status == 0
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Service {{ $labels.service }} is degraded"
+          description: "Service health check is failing"
+
+      # Error Rate Escalation
+      - alert: SeveralErrorsDetected
+        expr: |
+          increase(errors_total[5m]) > 100
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High error count detected"
+          description: "{{ $value }} errors in last 5 minutes"
+
+      - alert: CriticalErrorsDetected
+        expr: |
+          increase(errors_total[5m]) > 500
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Critical error rate detected"
+          description: "{{ $value }} errors in last 5 minutes - immediate action required"
+
+      # Queue Depth Alerts
+      - alert: QueueBacklog
+        expr: |
+          queue_depth > 1000
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Queue backlog detected"
+          description: "Queue {{ $labels.queue_name }} has {{ $value }} items"
+
+      # SLO Violations
+      - alert: SLOViolation
+        expr: |
+          (sum(rate(http_requests_total{status!~"5.."}[1h])) / sum(rate(http_requests_total[1h]))) < 0.99
+        for: 30m
+        labels:
+          severity: critical
+          team: sre
+        annotations:
+          summary: "SLO violation detected"
+          description: "Availability is {{ $value | humanizePercentage }}, SLO is 99%"
+
+      # Timeout Alerts
+      - alert: HighTimeoutRate
+        expr: |
+          (rate(errors_total{error_type="timeout"}[5m]) / rate(http_requests_total[5m])) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High timeout rate"
+          description: "{{ $value | humanizePercentage }} of requests are timing out"
