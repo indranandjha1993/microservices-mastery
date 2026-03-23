@@ -1,0 +1,101 @@
+# Test-specific Dockerfile
+#
+# This Dockerfile is optimized for running tests with all necessary dependencies.
+# It includes testing frameworks, coverage tools, and development utilities.
+#
+# Usage:
+#   docker build -f docker/Dockerfile.test -t test-image:latest .
+#   docker run --rm test-image:latest pytest tests/
+#
+# Build Arguments:
+#   PYTHON_VERSION - Python version (default: 3.11)
+#   TEST_DIR - Test directory (default: tests)
+#   SRC_DIR - Source directory (default: src)
+
+ARG PYTHON_VERSION=3.11
+
+# Use official Python runtime as base image
+FROM python:${PYTHON_VERSION}-slim
+
+# Set metadata
+LABEL maintainer="DevOps Team"
+LABEL description="Test-specific Docker image with all testing and coverage tools"
+LABEL version="1.0"
+
+# Build arguments
+ARG TEST_DIR=tests
+ARG SRC_DIR=src
+
+# Environment variables
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTEST_CACHE_DIR=.pytest_cache \
+    COVERAGE_FILE=.coverage
+
+# Set work directory
+WORKDIR /workspace
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create application user
+RUN groupadd -r testuser && useradd -r -g testuser testuser
+
+# Copy requirements files
+COPY requirements.txt requirements-dev.txt ./
+
+# Install Python dependencies
+RUN pip install --upgrade pip setuptools wheel && \
+    pip install -r requirements.txt && \
+    pip install -r requirements-dev.txt
+
+# Install testing and coverage tools
+RUN pip install \
+    pytest==7.4.3 \
+    pytest-cov==4.1.0 \
+    pytest-xdist==3.5.0 \
+    pytest-timeout==2.2.0 \
+    pytest-mock==3.12.0 \
+    coverage==7.3.2 \
+    coverage[toml]==7.3.2 \
+    pytest-asyncio==0.21.1 \
+    pytest-html==4.1.1 \
+    responses==0.24.1
+
+# Install code quality tools
+RUN pip install \
+    black==23.12.1 \
+    isort==5.13.2 \
+    flake8==6.1.0 \
+    flake8-docstrings==1.7.0 \
+    flake8-bugbear==23.12.2 \
+    mypy==1.7.1 \
+    bandit==1.7.5 \
+    safety==2.3.5
+
+# Copy application code
+COPY . .
+
+# Set permissions
+RUN chown -R testuser:testuser /workspace
+
+# Switch to non-root user
+USER testuser
+
+# Health check - verify test environment is ready
+HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 \
+    CMD python -c "import pytest; import coverage; print('Health OK')" || exit 1
+
+# Default command runs pytest
+ENTRYPOINT ["python", "-m"]
+CMD ["pytest", "tests/", "-v", "--tb=short"]
+
+# Labels for container metadata
+LABEL test.framework="pytest"
+LABEL test.python_version="${PYTHON_VERSION}"
